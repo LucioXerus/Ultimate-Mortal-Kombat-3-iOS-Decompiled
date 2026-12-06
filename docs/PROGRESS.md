@@ -138,6 +138,47 @@ stays in `tools/eos` under Epic's licence (Mary's decision: online needs it);
 
 ## Detailed log (newest first)
 
+### 2026-12-06 -- Building the game and the launcher on Linux (verified)
+
+The whole flow was run end to end on Fedora 45 / x86_64, Node 24.18, Python 3.15.
+
+**The game**, through the launcher's own pipeline (`build()` in
+`launcher/app/lib/build.js`, not a hand-rolled script), from
+`31118-Ultimate-Mortal-Kombat-3-v1-2-59.ipa` with zig 0.13.0 into a fresh
+folder: 5,734 asset files extracted, 101/101 objects, link OK, 687 MB. The
+binary starts, makes a GL 4.6 context (Mesa 26.2.8, RX 7600), runs the loop
+and closes cleanly. Also run once with `debug_keys=1` to exercise the
+`st_pic` path fixed above at run time: no fatal error, no GL complaint.
+
+**The launcher.** `npm ci` in `launcher/app` -- note npm's `allowScripts`
+policy blocks electron's postinstall, so `node_modules/electron/dist` is
+missing until `node install.js` is run in that folder by hand. Then
+`npm run ui` (SvelteKit 3 / Vite 8 / adapter-static, writes `renderer/`),
+`npx electron-builder --linux dir --x64`, then
+`python3 launcher/make_release_linux.py launcher/app/dist/linux-unpacked
+UMK3-Launcher-linux-x64.tar.gz`. Result: 316 MB unpacked, 766-entry tar.gz
+of 132.7 MB. The extracted tarball was launched and screenshotted: the
+window, the arcade shell and "Compile your .ipa" all render, and
+`resources/src` carries the fixed `debug_menu.c`.
+
+Two traps found on the way, both worth knowing:
+
+- `make_release_linux.py` called `find_eos_ini()` unconditionally inside
+  the open tarfile. On a machine that has `tools/eos` (the SDK is in the
+  repository) but no `eos.ini` (Epic credentials, per machine, absent by
+  design) that raised SystemExit and left a **truncated** archive, and
+  `UMK3_NO_EOS=1` did not help because `eos_dir()` only reads that
+  variable when the SDK is absent. Fixed: ship the SDK without the ini,
+  as `copy_eos` already did.
+- the packager copies `dist/linux-unpacked` wholesale, so whatever the
+  launcher wrote into that folder -- `umk3.ini`, `profiles.ini` with a
+  generated profile id -- goes into the release. Run the launcher after
+  packaging, not before, or delete those two files first.
+
+The SteamGridDB key (`TOOLS/steamgriddb.key`) and the EOS `eos.ini` are
+not in the repository, so such a package adds STEAM artwork by hand and
+plays online on the local network only.
+
 ### 2026-12-06 -- Linux link fix: `glGetTexLevelParameteriv` undefined
 
 Found by a user build of 0.7.8 from the launcher on Linux
