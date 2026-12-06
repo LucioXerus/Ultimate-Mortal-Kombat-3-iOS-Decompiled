@@ -91,7 +91,14 @@ def main(argv):
             add(tf, os.path.join(eos, "SDK", "Bin", "libEOSSDK-Linux-Shipping.so"),
                 top + "/resources/" + tdir + "/eos/SDK/Bin/libEOSSDK-Linux-Shipping.so")
             n += 1
-        ini = find_eos_ini()
+        # the SDK ships without eos.ini when there is none (copy_eos in
+        # make_release.py does the same); find_eos_ini exits when there is
+        # none, so it is only asked when `eos` is there and its own exit is
+        # what a package with the SDK and no eos.ini used to hit
+        try:
+            ini = find_eos_ini() if eos else None
+        except SystemExit:
+            ini = None
         if ini and not os.path.exists(os.path.join(have, "eos.ini")):
             add(tf, ini, top + "/resources/" + tdir + "/eos/eos.ini")
             n += 1
