@@ -138,6 +138,55 @@ stays in `tools/eos` under Epic's licence (Mary's decision: online needs it);
 
 ## Detailed log (newest first)
 
+### 2026-12-06 -- Linux link fix: `glGetTexLevelParameteriv` undefined
+
+Found by a user build of 0.7.8 from the launcher on Linux
+(`last-build.log`, `ld.lld: error: undefined symbol:
+glGetTexLevelParameteriv`, referenced from `debug_menu.c:2700-2701`,
+function `st_pic`). The link is the last of the five build steps; all 101
+objects compiled, only the link failed.
+
+**Cause.** `st_pic` (the stage thumbnails' crop-to-fit, "los escenarios
+estirados") measured the loaded picture with
+`glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH/HEIGHT)`.
+`debug_menu.c` declares its GL calls from `platform/gl.h`, which on Linux
+is `GL/gl.h`: a plain extern. No translation unit in the tree defines that
+function and `launcher/app/lib/compile.js` does not link `libGL` on
+purpose (comment at the link step: "no libGL: render/rgl_front.c loads it
+when OpenGL draws, so a machine without it can still run the game with
+Vulkan"). Every GL 1.1 entry point the game calls is defined in
+`rgl_front.c` and forwarded to the driver at run time, or fetched with
+`plat_gl_proc` (FBOs, `glGenerateMipmap`). `glGetTexLevelParameteriv` was
+in neither list.
+
+Checked all 61 `GLV`/`GLR` definitions in `rgl_front.c` against every
+`gl*` identifier used in `src/runtime`: it was the only real miss (the
+others -- `glOrthof`, `glView`, `glCopyTexImage2D`, `glCopyTexSubImage2D`
+-- appear only in comments or as loading-screen text; the GL 2+/FBO calls
+go through `plat_gl_proc`). So no other unresolved GL symbol is waiting
+behind this one.
+
+**Fix.** Use the loader's own size, which is what the rest of the menus do:
+`lime_extra_texture_size` (`draw_gl.c`, `TexEntry.w/h`). `st_tex` now
+returns the `TEXTURE *` instead of the GL name, and `st_pic` takes the
+`TEXTURE *` and reads `+0x40` from it. Same arithmetic (`src = u1*tw /
+v1*th`) and the `1.5f` fallback for a texture with no size: the pixels drawn
+are unchanged. It also fixes Vulkan and Direct3D 12, which draw this menu
+too and have no `ff_glGetTexLevelParameteriv` -- before, that path would
+have called an `ff_` symbol that does not exist.
+
+**Verified.** `debug_menu.c` compiled with the launcher's exact flags
+(`-std=gnu11 -O2 -fno-strict-aliasing -fwrapv -ffp-contract=off
+-DUMK3_HAVE_MK3 -DUMK3_REAL_GL -DUMK3_SHELL ...`), then the real
+`compileGame()` from `launcher/app/lib/compile.js` was run against the
+tree in a scratch directory with zig 0.13.0: 101/101 objects, "Linking
+final executable...", "Compilation completed", 9.7 MB `umk3-game`. The
+resulting ELF has `NEEDED` of only libSDL2/libm/libc/ld-linux -- no libGL,
+as designed -- and no `glGetTexLevelParameteriv` reference. It was not run
+against `res/` (the scratch directory has no assets), so this is a build
+fix, not a playtest: the debug menu's stage thumbnails still want an eye
+on them in a real build.
+
 ### 2026-12-06 -- 0.7.8 beta: Patreon live, patrons and posts in the launcher and the game
 
 Mary: the Patreon has members now; the list should update by itself, and

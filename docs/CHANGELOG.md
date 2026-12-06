@@ -10,6 +10,19 @@ binary addresses, the checks run -- is in [PROGRESS.md](PROGRESS.md).
 
 ## Unreleased
 
+- **Linux: the 0.7.8 build links again.** `debug_menu.c` asked the GL for a
+  picture's size (`glGetTexLevelParameteriv`) while drawing the stage
+  thumbnails' crop-to-fit. That call is not one the tree defines or links:
+  since the renderers were chosen at run time (`rgl_front.c` fetches every
+  GL entry point by name, and `libGL` is deliberately not linked, so a
+  machine without it still runs Vulkan), any direct GL call becomes an
+  undefined symbol. `ld.lld: error: undefined symbol:
+  glGetTexLevelParameteriv`. It now asks the loader,
+  `lime_extra_texture_size`, the same way the rest of the menus do -- which
+  also works under Vulkan and Direct3D 12, where no such GL query exists.
+  Verified by a full 101-file build and link with the launcher's own
+  toolchain.
+
 ## 0.7.8 beta (2026-12-06)
 
 - **Patreon, live.** The patrons list in the launcher (PLAY) and in the

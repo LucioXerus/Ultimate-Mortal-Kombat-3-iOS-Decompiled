@@ -2583,6 +2583,7 @@ long isParent(void);
 struct TEXTURE;
 struct TEXTURE *limeLoadTexture(const char *path, int a, int b);
 struct TEXTURE *lime_load_extra_texture(const char *file);
+void lime_extra_texture_size(const struct TEXTURE *t, int *w, int *h);
 extern char Language[10];
 
 #define ST_MAX 16
@@ -2660,31 +2661,29 @@ static const char *st_name(int level)
     return e >= 0 ? k_stages[e].name : st_scene(level);
 }
 
-/* a texture's GL name, loaded once (0: none) */
-static unsigned st_tex(const char *file)
+/* a texture, loaded once (NULL: none) */
+static struct TEXTURE *st_tex(const char *file)
 {
-    static struct { char file[48]; unsigned name; } cache[40];
+    static struct { char file[48]; struct TEXTURE *t; } cache[40];
     int i;
     if (!file)
-        return 0;
+        return NULL;
     for (i = 0; i < 40 && cache[i].file[0]; i++)
         if (strcmp(cache[i].file, file) == 0)
-            return cache[i].name;
+            return cache[i].t;
     if (i == 40)
-        return 0;
+        return NULL;
     snprintf(cache[i].file, sizeof cache[i].file, "%s", file);
-    {
-        struct TEXTURE *t = limeLoadTexture(file, 0, 0);
-        cache[i].name = t ? *(const unsigned *)((const char *)t + 0x40) : 0;
-    }
-    return cache[i].name;
+    cache[i].t = limeLoadTexture(file, 0, 0);
+    return cache[i].t;
 }
 
 static int g_st_cover;                  /* 1: crop the picture to the box's shape, never stretch it */
 
-static void st_pic(unsigned name, float x, float y, float w, float h,
+static void st_pic(struct TEXTURE *tex, float x, float y, float w, float h,
                    float u1, float v1)
 {
+    unsigned name = tex ? *(const unsigned *)((const char *)tex + 0x40) : 0;
     float u0 = 0.0f, v0 = 0.0f;
 
     if (!name)
@@ -2694,12 +2693,15 @@ static void st_pic(unsigned name, float x, float y, float w, float h,
     if (g_st_cover && w > 0.0f && h > 0.0f) {
         /* port (Mary 2026-12-04: "los escenarios estirados"): the middle of
          * the picture at its own shape, as a CSS cover -- the box's shape
-         * cut out of it */
-        GLint tw = 0, th = 0;
+         * cut out of it. The size comes from the loader, not from the GL:
+         * this tree does not link libGL (draw_gl.c fetches the driver's
+         * entry points at run time), so asking the GL here was an undefined
+         * symbol at link time -- and Vulkan and Direct3D 12, which also
+         * draw this menu, have no such query at all. */
+        int tw = 0, th = 0;
         float src = 1.5f, box = w / h;  /* every stage picture is 3:2 (480x320, the 960x640 sheets) */
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &tw);
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &th);
-        if (tw > 0 && th > 0)           /* the GL can say (not every backend can) */
+        lime_extra_texture_size(tex, &tw, &th);
+        if (tw > 0 && th > 0)
             src = (u1 * (float)tw) / (v1 * (float)th);
         {
             if (box > src) {            /* a wider box: the top and bottom cut */
@@ -2734,14 +2736,14 @@ static void st_thumb(int level, float x, float y, float w, float h, float big)
     static unsigned char miss[64];      /* no rendered picture */
     char file[48];
     int e = st_entry(level);
-    unsigned t;
+    struct TEXTURE *t;
     const char *n = st_name(level);
     snprintf(file, sizeof file, "STAGE_%s.PNG", st_scene(level));
-    if ((t = st_tex(file)) != 0) {
+    if ((t = st_tex(file)) != NULL) {
         st_pic(t, x, y, w, h, 1.0f, 1.0f);
         return;
     }
-    if (e >= 0 && k_stages[e].pic && (t = st_tex(k_stages[e].pic)) != 0) {
+    if (e >= 0 && k_stages[e].pic && (t = st_tex(k_stages[e].pic)) != NULL) {
         st_pic(t, x, y, w, h, 0.9375f, 0.625f);
         return;
     }
@@ -2749,8 +2751,8 @@ static void st_thumb(int level, float x, float y, float w, float h, float big)
     snprintf(file, sizeof file, "stages/%s.png", st_scene(level));
     if (level >= 0 && level < 64 && !miss[level]) {     /* looked for once */
         struct TEXTURE *r = lime_load_extra_texture(file);
-        if (r && (t = *(const unsigned *)((const char *)r + 0x40)) != 0) {
-            st_pic(t, x, y, w, h, 1.0f, 1.0f);
+        if (r && *(const unsigned *)((const char *)r + 0x40) != 0) {
+            st_pic(r, x, y, w, h, 1.0f, 1.0f);
             return;
         }
         miss[level] = 1;
